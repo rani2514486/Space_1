@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>뉴턴의 우주 배달부 - 힘과 운동 시뮬레이션</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #050814;
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+        }
+        .font-sci {
+            font-family: 'Orbitron', 'Noto Sans KR', sans-serif;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* 네온 글로우 버튼 효과 */
+        .btn-neon {
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+            transition: all 0.2s ease;
+        }
+        .btn-neon:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0 25px rgba(59, 130, 246, 0.8);
+        }
+        .btn-neon:active {
+            transform: translateY(1px);
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+        }
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col justify-between relative">
+
+    <!-- 상단 HUD (스테이지, 연료, 과학 원리 힌트) -->
+    <header class="w-full p-3 sm:p-4 z-10 flex flex-wrap justify-between items-center gap-2 pointer-events-none">
+        <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-4 pointer-events-auto">
+            <div>
+                <span class="text-xs text-blue-400 font-bold block">STAGE</span>
+                <span id="stage-display" class="font-sci text-xl sm:text-2xl font-extrabold text-white">1 / 5</span>
+            </div>
+            <div class="h-8 w-px bg-slate-700"></div>
+            <div>
+                <span class="text-xs text-emerald-400 font-bold block">연료 (작용·반작용)</span>
+                <div class="w-28 sm:w-36 h-3 bg-slate-800 rounded-full overflow-hidden mt-1 border border-slate-600">
+                    <div id="fuel-bar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-100" style="width: 100%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 과학 개념 배지 -->
+        <div id="concept-badge" class="glass-panel rounded-2xl px-4 py-2 text-xs sm:text-sm text-amber-300 flex items-center gap-2 max-w-md">
+            <span class="text-lg">💡</span>
+            <span id="concept-text">드래그하여 발사 방향과 힘의 크기를 조절하세요!</span>
+        </div>
+
+        <!-- 컨트롤 버튼 -->
+        <div class="flex gap-2 pointer-events-auto">
+            <button id="btn-vectors" class="glass-panel hover:bg-slate-800 text-xs sm:text-sm px-3 py-2 rounded-xl font-bold text-cyan-300 border border-cyan-500/30 transition">
+                힘 벡터 표시: ON
+            </button>
+            <button id="btn-retry" class="glass-panel hover:bg-slate-800 text-xs sm:text-sm px-3 py-2 rounded-xl font-bold text-rose-300 border border-rose-500/30 transition">
+                ↺ 다시 시도
+            </button>
+        </div>
+    </header>
+
+    <!-- 메인 게임 캔버스 영역 -->
+    <main class="flex-1 w-full h-full relative">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- 비행 중 조작 안내 (모바일/PC 공용) -->
+        <div id="flight-controls" class="hidden absolute bottom-6 left-1/2 transform -translate-x-1/2 z-10 flex flex-col items-center gap-2 w-full px-4">
+            <div class="glass-panel rounded-2xl px-5 py-3 text-center shadow-lg border-blue-500/40">
+                <p class="text-xs sm:text-sm text-slate-200 font-medium">
+                    🚀 <span class="text-amber-400 font-bold">작용-반작용 추진:</span> 화면을 터치(클릭)하거나 방향키를 눌러 가스를 분사하세요!
+                </p>
+                <p class="text-[11px] text-slate-400 mt-0.5">가스를 분사하는 반대 방향으로 우주선이 힘을 받습니다.</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- 시작 / 스테이지 클리어 / 실패 모달 -->
+    <div id="modal-overlay" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-6 sm:p-8 max-w-lg w-full text-center shadow-2xl border border-blue-500/30">
+            <div id="modal-icon" class="text-5xl sm:text-6xl mb-4">🚀</div>
+            <h1 id="modal-title" class="text-2xl sm:text-3xl font-black text-white mb-2">뉴턴의 우주 배달부</h1>
+            <p id="modal-subtitle" class="text-blue-400 font-bold text-sm mb-4">중학교 과학: 힘과 운동 시뮬레이션</p>
+            
+            <div id="modal-desc" class="bg-slate-900/80 rounded-2xl p-4 text-left text-xs sm:text-sm text-slate-300 space-y-2.5 mb-6 border border-slate-800">
+                <p><strong class="text-cyan-400">1. 관성의 법칙:</strong> 우주 공간은 마찰이 없어 한 번 발사되면 등속 직선 운동을 유지하려 합니다.</p>
+                <p><strong class="text-amber-400">2. 만유인력(중력):</strong> 행성 근처를 지날 때 행성의 중력에 의해 궤도가 휘어집니다.</p>
+                <p><strong class="text-emerald-400">3. 작용·반작용:</strong> 연료를 분사하면 가스가 밀려나는 반대 방향으로 추진력을 얻습니다.</p>
+            </div>
+
+            <!-- 결과 요약 박스 (클리어 시 표시) -->
+            <div id="result-box" class="hidden bg-blue-950/50 rounded-2xl p-4 mb-6 border border-blue-500/30">
+                <div class="text-sm text-blue-200 mb-1">배달 성공! 남은 연료 보너스</div>
+                <div id="result-score" class="font-sci text-2xl font-extrabold text-amber-400">100%</div>
+                <p id="science-note" class="text-xs text-slate-300 mt-2"></p>
+            </div>
+
+            <button id="modal-btn" class="btn-neon w-full py-3.5 rounded-2xl text-white font-bold text-base sm:text-lg tracking-wide cursor-pointer">
+                임무 시작하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 뉴턴의 우주 배달부 (Newton's Space Delivery)
+         * 중학교 과학 [힘과 운동] 단원 연계 물리 시뮬레이션 게임
+         */
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI 요소 참조
+        const stageDisplay = document.getElementById('stage-display');
+        const fuelBar = document.getElementById('fuel-bar');
+        const conceptText = document.getElementById('concept-text');
+        const btnVectors = document.getElementById('btn-vectors');
+        const btnRetry = document.getElementById('btn-retry');
+        const flightControls = document.getElementById('flight-controls');
+
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalIcon = document.getElementById('modal-icon');
+        const modalTitle = document.getElementById('modal-title');
+        const modalSubtitle = document.getElementById('modal-subtitle');
+        const modalDesc = document.getElementById('modal-desc');
+        const resultBox = document.getElementById('result-box');
+        const resultScore = document.getElementById('result-score');
+        const scienceNote = document.getElementById('science-note');
+        const modalBtn = document.getElementById('modal-btn');
+
+        // 게임 상태 변수
+        let width, height;
+        let currentStageIdx = 0;
+        let gameState = 'START'; // START, AIMING, FLYING, SUCCESS, FAIL
+        let showVectors = true;
+        let stars = [];
+
+        // 물리 상수 (게임 밸런스에 맞게 조정된 중력 상수)
+        const G = 0.45;
+        const MAX_LAUNCH_POWER = 14;
+
+        // 우주선 객체
+        let ship = {
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            radius: 14,
+            angle: 0,
+            fuel: 100,
+            maxFuel: 100,
+            trail: [],
+            thrusting: false,
+            thrustDir: { x: 0, y: 0 }
+        };
+
+        // 조준(드래그) 상태
+        let isDragging = false;
+        let dragCurrent = { x: 0, y: 0 };
+
+        // 비행 중 추력 조작 상태
+        let isBoosting = false;
+        let boostTarget = { x: 0, y: 0 };
+        let keys = {};
+
+        // 입자 효과 (가스 분사, 폭발)
+        let particles = [];
+
+        // 5개의 교육용 스테이지 구성 (비율 좌표 0.0 ~ 1.0 사용으로 모든 화면 크기 대응)
+        const stages = [
+            {
+                title: "1단계: 관성의 법칙",
+                hint: "우주에는 마찰이 없습니다. 목표 정거장을 향해 일직선으로 발사해보세요!",
+                scienceNote: "외부에서 힘이 작용하지 않으면 정지해 있던 물체는 계속 정지해 있고, 운동하던 물체는 등속 직선 운동을 계속합니다(관성).",
+                shipPos: { x: 0.15, y: 0.5 },
+                target: { x: 0.85, y: 0.5, radius: 32 },
+                fuel: 60,
+                planets: [],
+                obstacles: []
+            },
+            {
+                title: "2단계: 행성의 중력 (만유인력)",
+                hint: "중앙 행성의 중력이 우주선을 끌어당깁니다! 행성 위쪽으로 비스듬히 발사하세요.",
+                scienceNote: "질량을 가진 모든 물체 사이에는 서로 끌어당기는 중력(만유인력)이 작용하여 직선 경로를 휘게 만듭니다.",
+                shipPos: { x: 0.15, y: 0.65 },
+                target: { x: 0.85, y: 0.65, radius: 32 },
+                fuel: 80,
+                planets: [
+                    { x: 0.5, y: 0.55, radius: 42, mass: 2600, color: '#3b82f6', ringColor: 'rgba(59, 130, 246, 0.25)', name: '지구형 행성' }
+                ],
+                obstacles: []
+            },
+            {
+                title: "3단계: 중력 도움 (스윙바이)",
+                hint: "거대 행성의 중력을 이용해 궤도를 크게 꺾어 장애물 뒤편의 정거장으로 배달하세요!",
+                scienceNote: "행성의 중력을 이용해 우주선의 방향과 속력을 바꾸는 항법을 '스윙바이(중력 도움)'라고 합니다.",
+                shipPos: { x: 0.15, y: 0.25 },
+                target: { x: 0.82, y: 0.78, radius: 32 },
+                fuel: 100,
+                planets: [
+                    { x: 0.52, y: 0.42, radius: 55, mass: 4200, color: '#f59e0b', ringColor: 'rgba(245, 158, 11, 0.25)', name: '목성형 거대 행성' }
+                ],
+                obstacles: [
+                    { x: 0.48, y: 0.75, radius: 28 }
+                ]
+            },
+            {
+                title: "4단계: 작용과 반작용",
+                hint: "발사 후 비행 중에 화면을 터치(클릭)해 역추진 로켓으로 궤도를 수정하세요!",
+                scienceNote: "로켓이 연소 가스를 뒤로 밀어내면(작용), 가스도 로켓을 앞으로 밀어냅니다(반작용).",
+                shipPos: { x: 0.15, y: 0.8 },
+                target: { x: 0.85, y: 0.22, radius: 30 },
+                fuel: 120,
+                planets: [
+                    { x: 0.38, y: 0.35, radius: 38, mass: 2200, color: '#8b5cf6', ringColor: 'rgba(139, 92, 246, 0.25)', name: '보라 행성' },
+                    { x: 0.68, y: 0.68, radius: 44, mass: 2800, color: '#ec4899', ringColor: 'rgba(236, 72, 153, 0.25)', name: '분홍 행성' }
+                ],
+                obstacles: [
+                    { x: 0.52, y: 0.5, radius: 24 }
+                ]
+            },
+            {
+                title: "5단계: 쌍성계의 중력 평형",
+                hint: "두 행성 사이의 중력 균형점을 통과해 최종 우주정거장에 화물을 전달하세요!",
+                scienceNote: "두 천체의 중력이 서로 반대 방향으로 작용할 때, 두 힘의 합력(알짜힘)에 따라 복잡한 8자 궤도가 만들어집니다.",
+                shipPos: { x: 0.12, y: 0.5 },
+                target: { x: 0.88, y: 0.5, radius: 30 },
+                fuel: 150,
+                planets: [
+                    { x: 0.42, y: 0.28, radius: 45, mass: 3100, color: '#06b6d4', ringColor: 'rgba(6, 182, 212, 0.25)', name: '청록 행성' },
+                    { x: 0.58, y: 0.72, radius: 45, mass: 3100, color: '#f43f5e', ringColor: 'rgba(244, 63, 94, 0.25)', name: '적색 행성' }
+                ],
+                obstacles: [
+                    { x: 0.28, y: 0.65, radius: 22 },
+                    { x: 0.72, y: 0.35, radius: 22 }
+                ]
+            }
+        ];
+
+        // 캔버스 크기 초기화 및 반응형 대응
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            width = rect.width;
+            height = rect.height;
+            canvas.width = width;
+            canvas.height = height;
+            generateStars();
+            if (gameState === 'AIMING' || gameState === 'START') {
+                resetShipToStage();
+            }
+        }
+
+        // 배경 별 생성
+        function generateStars() {
+            stars = [];
+            const starCount = Math.floor((width * height) / 6000);
+            for (let i = 0; i < starCount; i++) {
+                stars.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    size: Math.random() * 1.8 + 0.4,
+                    alpha: Math.random() * 0.8 + 0.2
+                });
+            }
+        }
+
+        // 현재 스테이지 데이터 가져오기 (화면 크기에 맞춘 실제 픽셀 좌표 변환)
+        function getCurrentStageData() {
+            const s = stages[currentStageIdx];
+            const minDim = Math.min(width, height);
+            const scale = Math.max(0.65, Math.min(1.2, minDim / 700));
+
+            return {
+                ...s,
+                shipX: s.shipPos.x * width,
+                shipY: s.shipPos.y * height,
+                targetObj: {
+                    x: s.target.x * width,
+                    y: s.target.y * height,
+                    radius: s.target.radius * scale
+                },
+                planetObjs: s.planets.map(p => ({
+                    ...p,
+                    px: p.x * width,
+                    py: p.y * height,
+                    pr: p.radius * scale,
+                    pmass: p.mass * scale
+                })),
+                obstacleObjs: s.obstacles.map(o => ({
+                    px: o.x * width,
+                    py: o.y * height,
+                    pr: o.radius * scale
+                }))
+            };
+        }
+
+        // 우주선 및 스테이지 초기화
+        function resetShipToStage() {
+            const st = getCurrentStageData();
+            ship.x = st.shipX;
+            ship.y = st.shipY;
+            ship.vx = 0;
+            ship.vy = 0;
+            ship.angle = 0;
+            ship.fuel = st.fuel;
+            ship.maxFuel = st.fuel;
+            ship.trail = [];
+            ship.thrusting = false;
+            particles = [];
+            isDragging = false;
+            isBoosting = false;
+
+            stageDisplay.textContent = `${currentStageIdx + 1} / ${stages.length}`;
+            conceptText.textContent = st.hint;
+            updateFuelUI();
+
+            if (gameState !== 'START') {
+                gameState = 'AIMING';
+                flightControls.classList.add('hidden');
+            }
+        }
+
+        function updateFuelUI() {
+            const pct = Math.max(0, (ship.fuel / ship.maxFuel) * 100);
+            fuelBar.style.width = `${pct}%`;
+            if (pct < 25) {
+                fuelBar.className = "h-full bg-rose-500 transition-all duration-100";
+            } else {
+                fuelBar.className = "h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-100";
+            }
+        }
+
+        // 특정 위치에서의 중력 가속도 벡터 계산 (만유인력 법칙: F = G * M / r^2)
+        function calculateGravity(x, y, planetObjs) {
+            let ax = 0;
+            let ay = 0;
+
+            for (const p of planetObjs) {
+                const dx = p.px - x;
+                const dy = p.py - y;
+                const distSq = dx * dx + dy * dy;
+                const dist = Math.sqrt(distSq);
+
+                // 행성 내부에 너무 가까워져 무한대 발산 방지
+                const effectiveDist = Math.max(dist, p.pr * 0.8);
+                const force = (G * p.pmass) / (effectiveDist * effectiveDist);
+
+                ax += (dx / dist) * force;
+                ay += (dy / dist) * force;
+            }
+            return { ax, ay };
+        }
+
+        // 발사 전 예상 궤적 시뮬레이션 (점선 표시용)
+        function drawPredictedTrajectory(launchVx, launchVy) {
+            const st = getCurrentStageData();
+            let simX = ship.x;
+            let simY = ship.y;
+            let simVx = launchVx;
+            let simVy = launchVy;
+
+            ctx.save();
+            for (let i = 0; i < 65; i++) {
+                const grav = calculateGravity(simX, simY, st.planetObjs);
+                simVx += grav.ax;
+                simVy += grav.ay;
+                simX += simVx;
+                simY += simVy;
+
+                // 행성 충돌 시 궤적 예측 중단
+                let hit = false;
+                for (const p of st.planetObjs) {
+                    if (Math.hypot(simX - p.px, simY - p.py) < p.pr) {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit) break;
+
+                if (i % 3 === 0) {
+                    const alpha = 1 - (i / 65);
+                    ctx.fillStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
+                    ctx.beginPath();
+                    ctx.arc(simX, simY, 3 * alpha + 1, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.restore();
+        }
+
+        // 입자(추진 가스 및 폭발) 생성
+        function spawnParticles(x, y, vx, vy, color, count = 3) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x + (Math.random() - 0.5) * 6,
+                    y: y + (Math.random() - 0.5) * 6,
+                    vx: vx + (Math.random() - 0.5) * 2,
+                    vy: vy + (Math.random() - 0.5) * 2,
+                    life: 1.0,
+                    decay: Math.random() * 0.04 + 0.02,
+                    size: Math.random() * 4 + 2,
+                    color: color
+                });
+            }
+        }
+
+        // 물리 업데이트 루프
+        function updatePhysics() {
+            // 입자 업데이트
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const pt = particles[i];
+                pt.x += pt.vx;
+                pt.y += pt.vy;
+                pt.life -= pt.decay;
+                if (pt.life <= 0) particles.splice(i, 1);
+            }
+
+            if (gameState !== 'FLYING') return;
+
+            const st = getCurrentStageData();
+
+            // 1. 행성 중력 적용
+            const grav = calculateGravity(ship.x, ship.y, st.planetObjs);
+            ship.vx += grav.ax;
+            ship.vy += grav.ay;
+
+            // 2. 작용-반작용 추진력 적용 (터치/클릭 또는 키보드 방향키)
+            let thrustX = 0;
+            let thrustY = 0;
+
+            if (ship.fuel > 0) {
+                if (keys['ArrowUp'] || keys['KeyW']) thrustY -= 1;
+                if (keys['ArrowDown'] || keys['KeyS']) thrustY += 1;
+                if (keys['ArrowLeft'] || keys['KeyA']) thrustX -= 1;
+                if (keys['ArrowRight'] || keys['KeyD']) thrustX += 1;
+
+                if (isBoosting) {
+                    const dx = boostTarget.x - ship.x;
+                    const dy = boostTarget.y - ship.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > 5) {
+                        thrustX = dx / dist;
+                        thrustY = dy / dist;
+                    }
+                }
+            }
+
+            const thrustMag = Math.hypot(thrustX, thrustY);
+            if (thrustMag > 0 && ship.fuel > 0) {
+                const normX = thrustX / thrustMag;
+                const normY = thrustY / thrustMag;
+                const thrustPower = 0.14;
+
+                ship.vx += normX * thrustPower;
+                ship.vy += normY * thrustPower;
+                ship.fuel = Math.max(0, ship.fuel - 0.55);
+                ship.thrusting = true;
+                ship.thrustDir = { x: normX, y: normY };
+                updateFuelUI();
+
+                // 작용-반작용: 추진 방향의 반대쪽으로 연소 가스 분사
+                spawnParticles(
+                    ship.x - normX * 14,
+                    ship.y - normY * 14,
+                    ship.vx - normX * 4,
+                    ship.vy - normY * 4,
+                    '#fbbf24',
+                    2
+                );
+            } else {
+                ship.thrusting = false;
+            }
+
+            // 3. 위치 업데이트 (관성 + 알짜힘 결과)
+            ship.x += ship.vx;
+            ship.y += ship.vy;
+
+            // 우주선 기수 방향을 속도 벡터 방향으로 회전
+            if (Math.hypot(ship.vx, ship.vy) > 0.1) {
+                ship.angle = Math.atan2(ship.vy, ship.vx);
+            }
+
+            // 이동 궤적 저장
+            ship.trail.push({ x: ship.x, y: ship.y });
+            if (ship.trail.length > 120) ship.trail.shift();
+
+            // 4. 충돌 및 도착 판정
+            // 목표 우주정거장 도착 확인
+            const distToTarget = Math.hypot(ship.x - st.targetObj.x, ship.y - st.targetObj.y);
+            if (distToTarget < st.targetObj.radius + ship.radius * 0.6) {
+                handleStageClear(st);
+                return;
+            }
+
+            // 행성 충돌 확인
+            for (const p of st.planetObjs) {
+                if (Math.hypot(ship.x - p.px, ship.y - p.py) < p.pr + ship.radius * 0.7) {
+                    spawnParticles(ship.x, ship.y, 0, 0, '#f43f5e', 30);
+                    handleStageFail(`${p.name}의 강한 중력에 이끌려 표면에 충돌했습니다!`);
+                    return;
+                }
+            }
+
+            // 소행성(장애물) 충돌 확인
+            for (const o of st.obstacleObjs) {
+                if (Math.hypot(ship.x - o.px, ship.y - o.py) < o.pr + ship.radius * 0.7) {
+                    spawnParticles(ship.x, ship.y, 0, 0, '#fb923c', 25);
+                    handleStageFail("소행성과 충돌했습니다! 중력 궤도를 이용해 회피해보세요.");
+                    return;
+                }
+            }
+
+            // 화면 밖 이탈 확인 (여유 마진 120px)
+            const margin = 120;
+            if (ship.x < -margin || ship.x > width + margin || ship.y < -margin || ship.y > height + margin) {
+                handleStageFail("우주선이 궤도를 이탈해 깊은 우주로 날아갔습니다.");
+                return;
+            }
+        }
+
+        // 스테이지 클리어 처리
+        function handleStageClear(st) {
+            gameState = 'SUCCESS';
+            flightControls.classList.add('hidden');
+            spawnParticles(ship.x, ship.y, 0, 0, '#34d399', 35);
+
+            const fuelPct = Math.round((ship.fuel / ship.maxFuel) * 100);
+            modalIcon.textContent = "🎉";
+            modalTitle.textContent = `${currentStageIdx + 1}단계 배달 완료!`;
+            modalSubtitle.textContent = st.title;
+            modalDesc.classList.add('hidden');
+            resultBox.classList.remove('hidden');
+            resultScore.textContent = `남은 연료: ${fuelPct}%`;
+            scienceNote.textContent = `📘 과학 원리: ${st.scienceNote}`;
+
+            if (currentStageIdx < stages.length - 1) {
+                modalBtn.textContent = "다음 스테이지로 이동 ➔";
+            } else {
+                modalBtn.textContent = "모든 임무 완수! 처음부터 다시하기";
+            }
+            modalOverlay.classList.remove('hidden');
+        }
+
+        // 스테이지 실패 처리
+        function handleStageFail(reason) {
+            gameState = 'FAIL';
+            flightControls.classList.add('hidden');
+
+            modalIcon.textContent = "💥";
+            modalTitle.textContent = "배달 실패";
+            modalSubtitle.textContent = "힘의 크기와 방향을 다시 계산해보세요!";
+            modalDesc.classList.remove('hidden');
+            modalDesc.innerHTML = `<p class="text-rose-300 font-bold text-center">${reason}</p>
+                                   <p class="text-slate-400 text-xs text-center mt-2">팁: 발사 시 당기는 거리가 길수록 초기 속력(관성)이 커집니다.</p>`;
+            resultBox.classList.add('hidden');
+            modalBtn.textContent = "↺ 궤도 재설정 및 다시 시도";
+            modalOverlay.classList.remove('hidden');
+        }
+
+        // 벡터 화살표 그리기 유틸리티
+        function drawArrow(fromX, fromY, vecX, vecY, color, label = "") {
+            const len = Math.hypot(vecX, vecY);
+            if (len < 4) return;
+
+            const toX = fromX + vecX;
+            const toY = fromY + vecY;
+            const angle = Math.atan2(vecY, vecX);
+            const headLen = 9;
+
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 2.5;
+
+            ctx.beginPath();
+            ctx.moveTo(fromX, fromY);
+            ctx.lineTo(toX, toY);
+            ctx.stroke();
+
+            // 화살촉
+            ctx.beginPath();
+            ctx.moveTo(toX, toY);
+            ctx.lineTo(toX - headLen * Math.cos(angle - Math.PI / 6), toY - headLen * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(toX - headLen * Math.cos(angle + Math.PI / 6), toY - headLen * Math.sin(angle + Math.PI / 6));
+            ctx.closePath();
+            ctx.fill();
+
+            if (label) {
+                ctx.font = "bold 11px 'Noto Sans KR'";
+                ctx.fillText(label, toX + 6, toY + 4);
+            }
+            ctx.restore();
+        }
+
+        // 메인 렌더링 루프
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // 1. 배경 별 그리기
+            for (const s of stars) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${s.alpha})`;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            const st = getCurrentStageData();
+
+            // 2. 행성 및 중력장 그리기
+            for (const p of st.planetObjs) {
+                // 중력장 파동(동심원)
+                const gravRadius = p.pr * 2.8;
+                const grad = ctx.createRadialGradient(p.px, p.py, p.pr, p.px, p.py, gravRadius);
+                grad.addColorStop(0, p.ringColor);
+                grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(p.px, p.py, gravRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 중력장 점선 테두리
+                ctx.strokeStyle = p.ringColor;
+                ctx.setLineDash([4, 6]);
+                ctx.beginPath();
+                ctx.arc(p.px, p.py, gravRadius * 0.75, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // 행성 본체
+                const bodyGrad = ctx.createRadialGradient(p.px - p.pr * 0.3, p.py - p.pr * 0.3, p.pr * 0.1, p.px, p.py, p.pr);
+                bodyGrad.addColorStop(0, '#ffffff');
+                bodyGrad.addColorStop(0.25, p.color);
+                bodyGrad.addColorStop(1, '#090d16');
+
+                ctx.fillStyle = bodyGrad;
+                ctx.beginPath();
+                ctx.arc(p.px, p.py, p.pr, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 행성 이름
+                ctx.fillStyle = 'rgba(255,255,255,0.7)';
+                ctx.font = "11px 'Noto Sans KR'";
+                ctx.textAlign = 'center';
+                ctx.fillText(p.name, p.px, p.py + p.pr + 16);
+            }
+
+            // 3. 장애물(소행성) 그리기
+            for (const o of st.obstacleObjs) {
+                ctx.save();
+                ctx.translate(o.px, o.py);
+                ctx.fillStyle = '#475569';
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                const sides = 9;
+                for (let i = 0; i < sides; i++) {
+                    const ang = (i / sides) * Math.PI * 2;
+                    const r = o.pr * (i % 2 === 0 ? 1 : 0.82);
+                    if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+                    else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 4. 목표 지점(우주정거장) 그리기
+            const t = st.targetObj;
+            const pulse = Math.sin(Date.now() * 0.005) * 4;
+            ctx.save();
+            ctx.translate(t.x, t.y);
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, t.radius + pulse, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.2)';
+            ctx.beginPath();
+            ctx.arc(0, 0, t.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 정거장 십자 구조물 아이콘
+            ctx.rotate(Date.now() * 0.001);
+            ctx.fillStyle = '#34d399';
+            ctx.fillRect(-14, -4, 28, 8);
+            ctx.fillRect(-4, -14, 8, 28);
+            ctx.restore();
+
+            ctx.fillStyle = '#6ee7b7';
+            ctx.font = "bold 12px 'Noto Sans KR'";
+            ctx.textAlign = 'center';
+            ctx.fillText("목표 정거장", t.x, t.y + t.radius + 18);
+
+            // 5. 우주선 지나온 궤적 그리기
+            if (ship.trail.length > 1) {
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(ship.trail[0].x, ship.trail[0].y);
+                for (let i = 1; i < ship.trail.length; i++) {
+                    ctx.lineTo(ship.trail[i].x, ship.trail[i].y);
+                }
+                ctx.stroke();
+            }
+
+            // 6. 조준 중일 때 새총(드래그) 가이드 및 예상 궤적 그리기
+            if (gameState === 'AIMING' && isDragging) {
+                const dx = ship.x - dragCurrent.x;
+                const dy = ship.y - dragCurrent.y;
+                const dist = Math.hypot(dx, dy);
+                const power = Math.min(dist * 0.08, MAX_LAUNCH_POWER);
+                const angle = Math.atan2(dy, dx);
+                const vx = Math.cos(angle) * power;
+                const vy = Math.sin(angle) * power;
+
+                // 예상 궤적 점선
+                drawPredictedTrajectory(vx, vy);
+
+                // 당기는 선 표시
+                ctx.strokeStyle = 'rgba(251, 191, 36, 0.6)';
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.moveTo(ship.x, ship.y);
+                ctx.lineTo(dragCurrent.x, dragCurrent.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // 발사 힘 화살표
+                drawArrow(ship.x, ship.y, vx * 8, vy * 8, '#38bdf8', `발사 속력: ${power.toFixed(1)}`);
+            } else if (gameState === 'AIMING' && !isDragging) {
+                // 조준 유도 애니메이션 링
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(ship.x, ship.y, 24 + Math.sin(Date.now() * 0.006) * 5, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // 7. 입자 효과 그리기
+            for (const pt of particles) {
+                ctx.globalAlpha = pt.life;
+                ctx.fillStyle = pt.color;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1.0;
+
+            // 8. 우주선 그리기
+            if (gameState !== 'FAIL') {
+                ctx.save();
+                ctx.translate(ship.x, ship.y);
+                ctx.rotate(ship.angle);
+
+                // 우주선 날개 및 동체 (SVG 스타일 캔버스 드로잉)
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.moveTo(16, 0);
+                ctx.lineTo(-12, -10);
+                ctx.lineTo(-7, 0);
+                ctx.lineTo(-12, 10);
+                ctx.closePath();
+                ctx.fill();
+
+                // 조종석 창문
+                ctx.fillStyle = '#0ea5e9';
+                ctx.beginPath();
+                ctx.arc(3, 0, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 추진기 노즐
+                ctx.fillStyle = '#ef4444';
+                ctx.fillRect(-13, -4, 4, 8);
+                ctx.restore();
+
+                // 9. 실시간 과학 벡터 시각화 (속도 벡터 & 중력 벡터)
+                if (showVectors && gameState === 'FLYING') {
+                    // 초록색: 현재 운동 방향 및 속력 (관성)
+                    drawArrow(ship.x, ship.y, ship.vx * 8, ship.vy * 8, '#34d399', '운동(속도)');
+
+                    // 노란색: 행성이 당기는 중력 방향
+                    const grav = calculateGravity(ship.x, ship.y, st.planetObjs);
+                    drawArrow(ship.x, ship.y, grav.ax * 380, grav.ay * 380, '#fbbf24', '중력');
+
+                    // 분홍색: 작용-반작용 추진력
+                    if (ship.thrusting) {
+                        drawArrow(ship.x, ship.y, ship.thrustDir.x * 45, ship.thrustDir.y * 45, '#f43f5e', '반작용 추진');
+                    }
+                }
+            }
+        }
+
+        // 메인 애니메이션 루프
+        function gameLoop() {
+            updatePhysics();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 포인터(마우스/터치) 좌표 추출
+        function getPointerPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        // 입력 이벤트 핸들러 (새총 발사 & 비행 중 추진)
+        function handlePointerDown(e) {
+            if (gameState === 'AIMING') {
+                const pos = getPointerPos(e);
+                // 우주선 근처(반경 70px 이내)를 터치하면 조준 시작
+                if (Math.hypot(pos.x - ship.x, pos.y - ship.y) < 75) {
+                    isDragging = true;
+                    dragCurrent = pos;
+                }
+            } else if (gameState === 'FLYING') {
+                isBoosting = true;
+                boostTarget = getPointerPos(e);
+            }
+        }
+
+        function handlePointerMove(e) {
+            if (gameState === 'AIMING' && isDragging) {
+                dragCurrent = getPointerPos(e);
+            } else if (gameState === 'FLYING' && isBoosting) {
+                boostTarget = getPointerPos(e);
+            }
+        }
+
+        function handlePointerUp() {
+            if (gameState === 'AIMING' && isDragging) {
+                isDragging = false;
+                const dx = ship.x - dragCurrent.x;
+                const dy = ship.y - dragCurrent.y;
+                const dist = Math.hypot(dx, dy);
+
+                // 최소 드래그 거리 이상일 때만 발사
+                if (dist > 12) {
+                    const power = Math.min(dist * 0.08, MAX_LAUNCH_POWER);
+                    const angle = Math.atan2(dy, dx);
+                    ship.vx = Math.cos(angle) * power;
+                    ship.vy = Math.sin(angle) * power;
+                    ship.angle = angle;
+                    gameState = 'FLYING';
+                    flightControls.classList.remove('hidden');
+                }
+            }
+            isBoosting = false;
+        }
+
+        // 이벤트 리스너 등록
+        canvas.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('mousemove', handlePointerMove);
+        window.addEventListener('mouseup', handlePointerUp);
+
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handlePointerDown(e); }, { passive: false });
+        window.addEventListener('touchmove', (e) => { if (isDragging || isBoosting) e.preventDefault(); handlePointerMove(e); }, { passive: false });
+        window.addEventListener('touchend', handlePointerUp);
+
+        window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+        // UI 버튼 이벤트
+        btnVectors.addEventListener('click', () => {
+            showVectors = !showVectors;
+            btnVectors.textContent = `힘 벡터 표시: ${showVectors ? 'ON' : 'OFF'}`;
+        });
+
+        btnRetry.addEventListener('click', () => {
+            modalOverlay.classList.add('hidden');
+            gameState = 'AIMING';
+            resetShipToStage();
+        });
+
+        modalBtn.addEventListener('click', () => {
+            modalOverlay.classList.add('hidden');
+            if (gameState === 'START') {
+                gameState = 'AIMING';
+                resetShipToStage();
+            } else if (gameState === 'SUCCESS') {
+                if (currentStageIdx < stages.length - 1) {
+                    currentStageIdx++;
+                } else {
+                    currentStageIdx = 0;
+                }
+                gameState = 'AIMING';
+                resetShipToStage();
+            } else if (gameState === 'FAIL') {
+                gameState = 'AIMING';
+                resetShipToStage();
+            }
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // 창 로드 완료 시 시뮬레이션 시작
+        window.onload = function () {
+            resizeCanvas();
+            resetShipToStage();
+            gameLoop();
+        };
+    </script>
+</body>
+</html>
